@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vercel Clone — Local Deploy &amp; Reverse Proxy</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg width="20" height="18" viewBox="0 0 76 65" fill="currentColor" aria-hidden="true">
+        <path d="M37.5274 0L75.0548 65H0L37.5274 0Z" />
+      </svg>
+      <span>Vercel Clone</span>
+      <span class="badge">Local Proxy</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btn-open-proxy" class="btn btn-ghost">Stream Proxy</button>
+      <button id="btn-new-project" class="btn btn-primary">+ New Project</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero-row">
+      <div>
+        <h1>Projects</h1>
+        <p class="muted">Git repos build in isolated Docker containers and serve on <code>&lt;slug&gt;.localhost:8000</code>.</p>
+      </div>
+      <div id="status-pill" class="pill">Checking API…</div>
+    </section>
+
+    <section id="projects-grid" class="grid"></section>
+
+    <section id="empty-state" class="empty hidden">
+      <p>No projects yet.</p>
+      <button id="btn-empty-new" class="btn btn-primary">Import your first Git repo</button>
+    </section>
+  </main>
+
+  <!-- New Project Modal -->
+  <dialog id="modal-new">
+    <form id="form-new" method="dialog" class="modal-card">
+      <div class="modal-head">
+        <h2>New Project</h2>
+        <button type="button" class="icon-btn" data-close="modal-new">&times;</button>
+      </div>
+      <label>Project Name
+        <input name="name" placeholder="My Vite App" required />
+      </label>
+      <label>Subdomain Slug <span class="hint">(serves at slug.localhost:8000)</span>
+        <input name="slug" placeholder="my-vite-app (optional)" />
+      </label>
+      <label>Git Repository URL
+        <input name="repoUrl" type="url" placeholder="https://github.com/user/repo.git" required />
+      </label>
+      <div class="two-col">
+        <label>Branch
+          <input name="branch" value="main" />
+        </label>
+        <label>Output Directory <span class="hint">(blank = auto)</span>
+          <input name="outputDir" placeholder="dist / build / ." />
+        </label>
+      </div>
+      <div class="two-col">
+        <label>Install Command
+          <input name="installCommand" value="npm install" />
+        </label>
+        <label>Build Command
+          <input name="buildCommand" value="npm run build" />
+        </label>
+      </div>
+      <label class="row" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;">
+        <input name="autoDeploy" type="checkbox" checked style="width:auto;" />
+        <span>Auto-deploy when new commits are pushed (Git poller + webhook)</span>
+      </label>
+      <div id="new-error" class="error-text"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close="modal-new">Cancel</button>
+        <button type="submit" class="btn btn-primary">Create &amp; Deploy</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Project Detail / Logs Drawer -->
+  <dialog id="modal-detail" class="wide-dialog">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="detail-title">Project</h2>
+          <a id="detail-url" class="link" target="_blank" rel="noreferrer"></a>
+        </div>
+        <div class="row">
+          <button id="btn-redeploy" class="btn btn-primary">Deploy</button>
+          <button id="btn-delete-project" class="btn btn-danger">Delete</button>
+          <button type="button" class="icon-btn" data-close="modal-detail">&times;</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="logs">Build Logs</button>
+        <button class="tab" data-tab="deployments">Deployments</button>
+        <button class="tab" data-tab="env">Environment Variables</button>
+        <button class="tab" data-tab="git">Git &amp; Auto-Deploy</button>
+      </div>
+
+      <div id="tab-logs" class="tab-panel">
+        <div class="log-meta">
+          <span id="log-status" class="pill">—</span>
+          <span id="log-dep-id" class="muted"></span>
+        </div>
+        <pre id="log-output" class="logs">Select a deployment to view logs.</pre>
+      </div>
+
+      <div id="tab-deployments" class="tab-panel hidden">
+        <div id="deployments-list" class="list"></div>
+      </div>
+
+      <div id="tab-env" class="tab-panel hidden">
+        <p class="hint">One <code>KEY=VALUE</code> per line. Applied on next build.</p>
+        <textarea id="env-textarea" rows="8" placeholder="VITE_API_URL=https://api.example.com"></textarea>
+        <div class="row" style="margin-top: 10px;">
+          <button id="btn-save-env" class="btn btn-primary">Save Env Vars</button>
+          <span id="env-status" class="muted"></span>
+        </div>
+      </div>
+
+      <div id="tab-git" class="tab-panel hidden">
+        <label class="row" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;">
+          <input id="toggle-autodeploy" type="checkbox" style="width:auto;" />
+          <span>Auto-deploy on push (checks Git remote every 30s — no ngrok needed)</span>
+        </label>
+        <label style="margin-top:12px;">GitHub Webhook URL <span class="hint">(optional, for instant push triggers if exposed)</span>
+          <input id="webhook-url" readonly />
+        </label>
+        <p class="hint" id="git-last-sha" style="margin:6px 0 0;"></p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Stream Proxy Tester -->
+  <dialog id="modal-proxy">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Reverse Stream Proxy</h2>
+        <button type="button" class="icon-btn" data-close="modal-proxy">&times;</button>
+      </div>
+      <p class="muted">Routes any HTTP/HTTPS URL (including HLS <code>.m3u8</code> + MP4 <code>Range</code> seeking + CORS) through <code>/proxy</code>.</p>
+      <label>Target URL
+        <input id="proxy-url" placeholder="https://example.com/stream.m3u8" />
+      </label>
+      <label>Referer Header <span class="hint">(optional)</span>
+        <input id="proxy-referer" placeholder="https://example.com/" />
+      </label>
+      <label>Proxied URL
+        <input id="proxy-result" readonly placeholder="Generated URL appears here…" />
+      </label>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close="modal-proxy">Close</button>
+        <button type="button" id="btn-copy-proxy" class="btn btn-primary">Copy URL</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

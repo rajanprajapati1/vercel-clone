@@ -1,0 +1,34 @@
+services:
+  api:
+    build: ./api
+    container_name: vercel-clone-api
+    restart: unless-stopped
+    environment:
+      - API_PORT=3000
+      - PUBLIC_PORT=${PORT:-8000}
+      - DATA_DIR=/data
+      - HOST_DATA_DIR=${PWD}/data
+      - BUILD_IMAGE=${BUILD_IMAGE:-node:22-alpine}
+      - POLL_INTERVAL_SECONDS=${POLL_INTERVAL_SECONDS:-30}
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-}
+    volumes:
+      - ./data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  proxy:
+    build: ./proxy
+    container_name: vercel-clone-proxy
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      - PORT=8000
+      - API_ORIGIN=http://api:3000
+      - DATA_DIR=/data
+      - DASHBOARD_DIR=/dashboard
+      - PROXY_ALLOW_HOSTS=${PROXY_ALLOW_HOSTS:-}
+    volumes:
+      - ./data:/data:ro
+      - ./dashboard:/dashboard:ro
